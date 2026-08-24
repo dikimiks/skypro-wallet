@@ -11,7 +11,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, watch, computed } from 'vue'
 import Chart from 'chart.js/auto'
 import ChartDataLabels from 'chartjs-plugin-datalabels'
 
@@ -32,9 +32,9 @@ const normalizedCategories = {
   food: 'Еда',
   transport: 'Транспорт',
   housing: 'Жилье',
-  entertainment: 'Развлечения',
+  joy: 'Развлечения',
   education: 'Образование',
-  other: 'Другое',
+  others: 'Другое',
 }
 
 const chartCanvas = ref(null)
@@ -44,9 +44,16 @@ const chartData = computed(() => {
   const data = new Array(props.categories.length).fill(0)
 
   props.expenses.forEach(({ category, amount }) => {
-    const russianCategory = normalizedCategories[category] || 'Другое'
+    if (!category) return
+
+
+    const key = String(category).toLowerCase().trim()
+    const russianCategory = normalizedCategories[key] || 'Другое'
     const index = props.categories.indexOf(russianCategory)
-    if (index !== -1) data[index] += Number(amount) || 0
+
+    if (index !== -1) {
+      data[index] += Number(amount) || 0
+    }
   })
 
   return data
@@ -65,7 +72,10 @@ const periodLabel = computed(() => {
 })
 
 const initChart = () => {
-  if (chartInstance) chartInstance.destroy()
+  if (chartInstance) {
+    chartInstance.destroy()
+    chartInstance = null
+  }
 
   if (!chartCanvas.value) return
 
@@ -92,16 +102,24 @@ const initChart = () => {
       maintainAspectRatio: false,
       plugins: {
         legend: { display: false },
-        tooltip: { enabled: false },
+        tooltip: {
+          enabled: true,
+          callbacks: {
+            label: (context) => {
+              return `${context.raw.toLocaleString('ru-RU')} ₽`
+            }
+          }
+        },
         datalabels: {
           anchor: 'end',
           align: 'top',
           formatter: (value) =>
-            value > 0 ? new Intl.NumberFormat('ru-RU').format(value) + ' Р' : '',
+            value > 0 ? new Intl.NumberFormat('ru-RU').format(value) + ' ₽' : '',
           font: {
             weight: 'bold',
             size: 12,
           },
+          color: '#4a5568',
         },
       },
       scales: {
@@ -128,15 +146,25 @@ const initChart = () => {
   })
 }
 
+
+onBeforeUnmount(() => {
+  if (chartInstance) {
+    chartInstance.destroy()
+    chartInstance = null
+  }
+})
+
 onMounted(initChart)
 
 watch(
   [chartData, periodLabel],
   () => {
-    if (!chartInstance) return
+    if (!chartInstance) {
+      initChart()
+      return
+    }
 
     chartInstance.data.datasets[0].data = chartData.value
-    chartInstance.options.plugins.tooltip.enabled = props.expenses.length > 0
     chartInstance.update()
   },
   { deep: true },
@@ -153,7 +181,8 @@ watch(
   padding: 20px;
   width: 100%;
 
-  ::v-deep .chartjs-datalabel {
+
+  :deep(.chartjs-datalabel) {
     transform: translateY(-8px);
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
   }
