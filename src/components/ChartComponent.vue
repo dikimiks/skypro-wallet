@@ -57,7 +57,12 @@ const formattedTotal = computed(() => {
   return new Intl.NumberFormat('ru-RU').format(total)
 })
 
-const periodLabel = computed(() => `${props.startDate} — ${props.endDate}` || 'Не выбран период')
+const periodLabel = computed(() => {
+  if (!props.startDate || !props.endDate) {
+    return 'Не выбран период'
+  }
+  return `${props.startDate} — ${props.endDate}`
+})
 
 const initChart = () => {
   if (chartInstance) chartInstance.destroy()
@@ -74,7 +79,7 @@ const initChart = () => {
         {
           label: 'Расходы по категориям',
           data: chartData.value,
-          backgroundColor: ['#6d28d9', '#f6c177', '#4ecdc4', '#ff6b6b', '#457b9d', '#e17055'],
+          backgroundColor: ['#D9B6FF', '#FFB53D', '#6EE4FE', '#B0AEFF', '#BCEC30', '#FFB9B8'],
           borderColor: '#ffffff',
           borderWidth: 2,
           borderRadius: 8,
