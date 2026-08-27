@@ -123,19 +123,22 @@ onMounted(() => {
 
 const validateField = (field) => {
   switch (field) {
-    case 'description':
+    case 'description': {
       const descValue = formData.value.description.trim()
       errors.value.description = !descValue || descValue.length < 4
       break
+    } 
 
-    case 'amount':
+    case 'amount': {
       const amountValue = formData.value.amount
       errors.value.amount = !amountValue || amountValue <= 0 || isNaN(amountValue)
       break
+    }
 
-    case 'date':
+    case 'date': {
       errors.value.date = !formData.value.date
       break
+    }
   }
 }
 

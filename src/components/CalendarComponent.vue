@@ -32,7 +32,6 @@
                 empty: !date,
                 selected: isDateSelected(date),
                 'in-range': isDateInRange(date),
-                'single-day': isSingleDay && isDateSelected(date),
               }"
               @click="date && selectDate(date)"
             >
@@ -61,67 +60,79 @@ const endDate = ref(null)
 const normalizeDate = (date) =>
   date ? new Date(date.getFullYear(), date.getMonth(), date.getDate()) : null
 
+
 const selectDate = (clickedDate) => {
   const normalized = normalizeDate(clickedDate)
   if (!normalized) return
 
-  if (!startDate.value) {
+  // СЛУЧАЙ 1: Ничего не выбрано → выбираем ОДНУ дату
+  if (!startDate.value && !endDate.value) {
     startDate.value = normalized
-  } else if (!endDate.value) {
-    if (normalized.getTime() === startDate.value.getTime()) {
-      resetSelection()
-    } else {
-      endDate.value = normalized
-      if (endDate.value < startDate.value) {
-        ;[startDate.value, endDate.value] = [endDate.value, startDate.value]
-        console.log('[Calendar] Dates swapped:', formatLogRange())
-      }
-      if (!validatePeriod(startDate.value, endDate.value)) {
-        console.warn('Некорректный период')
-        resetSelection()
-      }
-    }
-  } else {
-    resetSelection()
-    startDate.value = normalized
+    endDate.value = normalized // ← ОДНА ДАТА = СТАРТ И КОНЕЦ
+    emit('date-selected', startDate.value, endDate.value)
+    return
   }
 
-  emitSelection()
+
+  if (startDate.value && endDate.value && startDate.value.getTime() === endDate.value.getTime()) {
+    // Если кликнули на ту же дату → сброс
+    if (normalized.getTime() === startDate.value.getTime()) {
+      resetSelection()
+      return
+    }
+    // Если кликнули на другую дату → выбираем диапазон
+    const newStart = startDate.value
+    const newEnd = normalized
+
+    if (newEnd < newStart) {
+      startDate.value = newEnd
+      endDate.value = newStart
+    } else {
+      startDate.value = newStart
+      endDate.value = newEnd
+    }
+    emit('date-selected', startDate.value, endDate.value)
+    return
+  }
+
+
+  if (startDate.value && endDate.value && startDate.value.getTime() < endDate.value.getTime()) {
+    // Сброс и выбор новой даты
+    resetSelection()
+    startDate.value = normalized
+    endDate.value = normalized
+    emit('date-selected', startDate.value, endDate.value)
+  }
 }
 
 const resetSelection = () => {
   startDate.value = null
   endDate.value = null
+  emit('date-selected', null, null)
 }
 
-const validatePeriod = (start, end) => {
-  if (!start || !end) return true
-  const maxPeriod = 365 * 24 * 60 * 60 * 1000
-  return end - start <= maxPeriod
+
+const isDateSelected = (date) => {
+  if (!date) return false
+  const time = date.getTime()
+  return (
+    (startDate.value && time === startDate.value.getTime()) ||
+    (endDate.value && time === endDate.value.getTime())
+  )
 }
 
-const formatLogDate = (date) => (date ? date.toLocaleDateString('ru-RU') : 'null')
-
-const formatLogRange = () => `${formatLogDate(startDate.value)} — ${formatLogDate(endDate.value)}`
-
-const emitSelection = () => {
-  emit('date-selected', startDate.value, endDate.value)
+const isDateInRange = (date) => {
+  if (!date || !startDate.value || !endDate.value) return false
+  const time = date.getTime()
+  const startTime = startDate.value.getTime()
+  const endTime = endDate.value.getTime()
+  return time > Math.min(startTime, endTime) && time < Math.max(startTime, endTime)
 }
 
-const isSingleDay = computed(() => startDate.value?.getTime() === endDate.value?.getTime())
-
-const isDateSelected = (date) =>
-  date &&
-  ((startDate.value && date.getTime() === startDate.value.getTime()) ||
-    (endDate.value && date.getTime() === endDate.value.getTime()))
-
-const isDateInRange = (date) =>
-  date && startDate.value && endDate.value && date > startDate.value && date < endDate.value
 
 const groupedDates = computed(() => {
   const result = []
   const now = new Date()
-
   let current = new Date(now.getFullYear(), now.getMonth() - 12, 1)
 
   for (let i = 0; i < 37; i++) {
@@ -140,19 +151,6 @@ const isCurrentMonth = (monthGroup) => {
   const now = new Date()
   return monthGroup.month === now.getMonth() && monthGroup.year === now.getFullYear()
 }
-
-onMounted(() => {
-  nextTick(() => {
-    const currentMonthIndex = groupedDates.value.findIndex(isCurrentMonth)
-    const monthElements = document.querySelectorAll('.month-group')
-    if (monthElements[currentMonthIndex]) {
-      monthElements[currentMonthIndex].scrollIntoView({
-        behavior: 'auto',
-        block: 'start',
-      })
-    }
-  })
-})
 
 function generateMonthDates(monthDate) {
   const dates = []
@@ -179,17 +177,32 @@ const formatMonth = (monthIndex, year) => {
   return `${monthName[0].toUpperCase()}${monthName.slice(1)} ${year}`
 }
 
+
 watch(
   () => [props.selectedStart, props.selectedEnd],
   ([newStart, newEnd]) => {
     startDate.value = normalizeDate(newStart)
     endDate.value = normalizeDate(newEnd)
   },
-  { immediate: true },
+  { immediate: true }
 )
+
+onMounted(() => {
+  nextTick(() => {
+    const currentMonthIndex = groupedDates.value.findIndex(isCurrentMonth)
+    const monthElements = document.querySelectorAll('.month-group')
+    if (monthElements[currentMonthIndex]) {
+      monthElements[currentMonthIndex].scrollIntoView({
+        behavior: 'auto',
+        block: 'start',
+      })
+    }
+  })
+})
 </script>
 
 <style lang="scss" scoped>
+
 .calendar-container {
   flex: 0 0 400px;
   background: white;
@@ -197,17 +210,45 @@ watch(
   padding: 25px;
   border: 1px solid #e2e8f0;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+
+  @media (max-width: 768px) {
+    flex: 1 1 auto;
+    width: 100%;
+    padding: 16px;
+    border-radius: 8px;
+  }
+
+  @media (max-width: 480px) {
+    padding: 12px 10px;
+    border-radius: 6px;
+  }
 }
+
 h2 {
   font-size: 20px;
   color: #2d3748;
   margin-bottom: 20px;
+
+  @media (max-width: 480px) {
+    font-size: 18px;
+    margin-bottom: 14px;
+  }
 }
+
 .calendar-wrapper {
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   height: 500px;
   overflow: hidden;
+
+  @media (max-width: 768px) {
+    height: 420px;
+  }
+
+  @media (max-width: 480px) {
+    height: 380px;
+    border-radius: 6px;
+  }
 }
 
 .calendar-header {
@@ -224,10 +265,19 @@ h2 {
 .calendar-scroll {
   height: calc(100% - 40px);
   overflow-y: auto;
+  padding: 0 4px;
+
+  @media (max-width: 480px) {
+    padding: 0 2px;
+  }
 }
 
 .month-group {
   padding: 0 8px;
+
+  @media (max-width: 480px) {
+    padding: 0 4px;
+  }
 }
 
 .month-header {
@@ -238,6 +288,11 @@ h2 {
   top: 40px;
   z-index: 1;
   box-shadow: 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+
+  @media (max-width: 480px) {
+    padding: 12px 4px;
+    font-size: 14px;
+  }
 }
 
 .month-days {
@@ -245,6 +300,11 @@ h2 {
   grid-template-columns: repeat(7, 1fr);
   gap: 4px;
   padding-bottom: 12px;
+
+  @media (max-width: 480px) {
+    gap: 2px;
+    padding-bottom: 8px;
+  }
 }
 
 .day-header {
@@ -254,6 +314,12 @@ h2 {
   padding: 8px;
   width: 36px;
   margin: 0 auto;
+
+  @media (max-width: 480px) {
+    font-size: 10px;
+    padding: 4px;
+    width: 28px;
+  }
 }
 
 .day-cell {
@@ -268,6 +334,14 @@ h2 {
   transition: all 0.2s;
   margin: 2px auto;
   background: transparent;
+  color: #2d3748;
+
+  @media (max-width: 480px) {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+    margin: 1px auto;
+  }
 
   &:not(.current-month) {
     background: #f8fafc;
@@ -279,41 +353,22 @@ h2 {
   }
 
   &.selected {
-    background: #6d28d9;
-    color: white;
+    background: #6d28d9 !important;
+    color: white !important;
     font-weight: 500;
     transform: scale(1.1);
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
-
-    &[data-single='true'] {
-      background: #8b5cf6;
-      animation: pulse 1s ease-in-out infinite;
-    }
   }
 
   &.in-range {
-    background: #ede9fe;
-    color: #6d28d9;
+    background: #ede9fe !important;
+    color: #6d28d9 !important;
     transform: scale(1.05);
   }
 
   &.empty {
     visibility: hidden;
     pointer-events: none;
-  }
-
-  &.single-day {
-    background: #6d28d9 !important;
-    color: white !important;
-    font-weight: bold;
-    animation: pulse 0.5s ease-in-out infinite;
-  }
-
-  &.selected-end {
-    background: #4c1d95 !important;
-    color: white !important;
-    transform: scale(1.08);
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.2);
   }
 }
 
@@ -327,5 +382,9 @@ h2 {
     transform: scale(1.1);
     opacity: 0.8;
   }
+}
+
+.selected.single-day {
+  animation: pulse 0.5s ease-in-out infinite;
 }
 </style>
